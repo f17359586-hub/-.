@@ -1,0 +1,20 @@
+// End-to-end check against a running API:  API=http://localhost:3000 npm run test:flow  (after migrate + seed)
+const API=process.env.API||'http://localhost:3000';const assert=require('assert');
+const call=async(m,p,b,t)=>{const r=await fetch(API+p,{method:m,headers:{'content-type':'application/json',...(t?{authorization:'Bearer '+t}:{})},body:b?JSON.stringify(b):undefined});let j=null;try{j=await r.json()}catch{}return{s:r.status,j}};
+const login=async e=>(await call('POST','/auth/login',{email:e,password:'Demo@12345'})).j.accessToken;
+(async()=>{const [P,D,L,PH,N,A,R]=await Promise.all(['patient','doctor','lab','pharmacy','nurse','admin','reception'].map(x=>login(x+'@demo.test')));
+const docs=(await call('GET','/doctors',null,P)).j;assert(docs.length>=1,'doctors');const slots=(await call('GET',`/doctors/${docs[0].id}/availability`,null,P)).j;assert(slots.length,'slots');
+const [b1,b2]=await Promise.all([call('POST','/appointments',{slotId:slots[0].id},P),call('POST','/appointments',{slotId:slots[0].id},P)]);
+assert.deepStrictEqual([b1.s,b2.s].sort(),[201,409],'double booking must be blocked');console.log('✔ booking + double-booking guard');
+assert((await call('GET','/appointments/my',null,D)).j.length>=1);console.log('✔ doctor sees appointment');
+const me=(await call('GET','/appointments/my',null,P)).j[0];
+assert.equal((await call('GET',`/patients/${me.patient_id}/medical-record`,null,D)).s,200);
+const rx=await call('POST','/prescriptions',{patientId:me.patient_id,items:[{medication:'استامینوفن',dosage:'500mg'}]},D);assert.equal(rx.s,201);
+const lo=await call('POST','/laboratory/orders',{patientId:me.patient_id,testName:'CBC'},D);assert.equal(lo.s,201);
+assert.equal((await call('PATCH',`/prescriptions/${rx.j.id}`,{status:'verified'},PH)).s,200);assert.equal((await call('PATCH',`/prescriptions/${rx.j.id}`,{status:'dispensed'},PH)).s,200);
+assert.equal((await call('POST','/laboratory/results',{orderId:lo.j.id,resultText:'Normal'},L)).s,201);
+assert((await call('GET','/prescriptions',null,P)).j.length>=1);assert((await call('GET','/laboratory/orders',null,P)).j[0].result_text==='Normal');console.log('✔ prescription + lab sync');
+assert.equal((await call('POST','/prescriptions',{patientId:me.patient_id,items:[{medication:'x',dosage:'1'}]},PH)).s,403,'pharmacy cannot create');
+assert.equal((await call('GET','/admin/stats',null,P)).s,403,'patient cannot see admin');console.log('✔ RBAC');
+assert.equal((await call('GET','/admin/stats',null,A)).s,200);
+const ci=await call('POST','/queues/check-in',{appointmentId:me.id},R);assert.equal(ci.s,201);console.log('✔ admin + reception queue');console.log('ALL OK')})().catch(e=>{console.error('FAIL',e.message);process.exit(1)});

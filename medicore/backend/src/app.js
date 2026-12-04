@@ -1,0 +1,11 @@
+const express=require('express'),helmet=require('helmet'),cors=require('cors'),rateLimit=require('express-rate-limit'),fs=require('fs'),path=require('path'),YAML=require('yaml'),swagger=require('swagger-ui-express'),{ZodError}=require('zod');
+const app=express();app.set('trust proxy',1);app.use(helmet());app.use(cors({origin:process.env.CORS_ORIGIN==='*'?true:(process.env.CORS_ORIGIN||'').split(',')}));app.use(express.json({limit:'200kb'}));
+app.use(rateLimit({windowMs:60000,limit:300}));
+const authLimiter=rateLimit({windowMs:15*60000,limit:30});
+app.get('/health',(_,res)=>res.json({ok:true,demo:true}));
+app.use('/docs',swagger.serve,swagger.setup(YAML.parse(fs.readFileSync(path.join(__dirname,'../../docs/openapi.yaml'),'utf8'))));
+app.use('/auth/login',authLimiter);app.use('/auth/forgot-password',authLimiter);app.use('/auth',require('./routes/auth'));
+app.use('/doctors',require('./routes/doctors'));app.use('/appointments',require('./routes/appointments'));app.use('/',require('./routes/clinical'));app.use('/',require('./routes/hospital'));
+app.use((req,res)=>res.status(404).json({error:'not_found'}));
+app.use((e,req,res,next)=>{if(e instanceof ZodError)return res.status(400).json({error:'validation_error',details:e.issues});console.error(e);res.status(500).json({error:'internal_error'})});
+module.exports=app;

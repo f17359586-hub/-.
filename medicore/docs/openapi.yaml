@@ -1,0 +1,54 @@
+openapi: 3.0.3
+info: {title: MediCore API (demonstration system), version: 1.0.0, description: "All data is fictional. Auth: Bearer JWT access token. Errors: {error: code, details?}. Role checks are enforced server-side."}
+servers: [{url: http://localhost:3000}]
+components:
+  securitySchemes: {bearer: {type: http, scheme: bearer, bearerFormat: JWT}}
+  schemas:
+    Error: {type: object, properties: {error: {type: string}}}
+    Tokens: {type: object, properties: {accessToken: {type: string}, refreshToken: {type: string}}}
+security: [{bearer: []}]
+paths:
+  /auth/register: {post: {tags: [Auth], security: [], summary: Register (roles patient|doctor|nurse|admin|reception|lab|pharmacy|emergency), description: "Body: email,password(min 8),fullName,role,phone?,medicalId+specialty (doctor),hospitalId?. Professional accounts start unverified.", responses: {'201': {description: Created + tokens}, '400': {description: Validation}, '409': {description: Email exists}}}}
+  /auth/login: {post: {tags: [Auth], security: [], summary: Login, responses: {'200': {description: Tokens}, '401': {description: Invalid credentials}}}}
+  /auth/refresh: {post: {tags: [Auth], security: [], summary: Rotate refresh token, responses: {'200': {description: New tokens}, '401': {description: Invalid}}}}
+  /auth/logout: {post: {tags: [Auth], security: [], summary: Revoke refresh token, responses: {'204': {description: OK}}}}
+  /auth/forgot-password: {post: {tags: [Auth], security: [], summary: Request reset, responses: {'200': {description: Always OK}}}}
+  /auth/reset-password: {post: {tags: [Auth], security: [], summary: "Reset with token", responses: {'200': {description: OK}, '400': {description: Bad token}}}}
+  /auth/me: {get: {tags: [Auth], summary: Profile, responses: {'200': {description: User}}}, patch: {tags: [Auth], summary: Update profile, responses: {'200': {description: User}}}}
+  /doctors: {get: {tags: [Doctors], summary: "Search verified doctors (q, specialty, hospitalId, departmentId, sort=name|specialty)", responses: {'200': {description: List}}}}
+  /doctors/{id}: {get: {tags: [Doctors], parameters: [{name: id, in: path, required: true, schema: {type: string}}], summary: Doctor profile, responses: {'200': {description: Doctor}, '404': {description: Not found}}}}
+  /doctors/{id}/availability: {get: {tags: [Doctors], parameters: [{name: id, in: path, required: true, schema: {type: string}}, {name: date, in: query, schema: {type: string, format: date}}], summary: Free slots only, responses: {'200': {description: Slots}}}}
+  /doctors/me/availability: {put: {tags: [Doctors], summary: "Doctor (verified) sets weekly rules; slots are generated for 14 days", responses: {'200': {description: OK}, '403': {description: Not a verified doctor}}}}
+  /appointments: {post: {tags: [Appointments], summary: "Book a slot {slotId} (patient) or {slotId,patientId} (reception)", description: "Row lock + partial unique index prevent double booking.", responses: {'201': {description: Confirmed}, '409': {description: slot_already_booked}}}, get: {tags: [Appointments], summary: All appointments (reception/admin), responses: {'200': {description: List}}}}
+  /appointments/my: {get: {tags: [Appointments], summary: My appointments (patient/doctor), responses: {'200': {description: List}}}}
+  /appointments/{id}: {patch: {tags: [Appointments], summary: "Change status or reschedule with newSlotId", parameters: [{name: id, in: path, required: true, schema: {type: string}}], responses: {'200': {description: OK}, '403': {description: Forbidden}, '409': {description: Slot taken}}}, delete: {tags: [Appointments], summary: Cancel, parameters: [{name: id, in: path, required: true, schema: {type: string}}], responses: {'204': {description: Cancelled}}}}
+  /patients: {get: {tags: [Patients], summary: Search patients (staff), responses: {'200': {description: List}}}, post: {tags: [Patients], summary: Register patient (reception), responses: {'201': {description: Created}}}}
+  /patients/{id}: {get: {tags: [Patients], summary: Authorized patient view, parameters: [{name: id, in: path, required: true, schema: {type: string}}], responses: {'200': {description: Patient}, '403': {description: Not authorized}}}}
+  /patients/{id}/medical-record: {get: {tags: [Patients], summary: Timeline (audited), parameters: [{name: id, in: path, required: true, schema: {type: string}}], responses: {'200': {description: Events}, '403': {description: Forbidden}}}}
+  /patients/{id}/consultation: {post: {tags: [Patients], summary: Doctor notes + diagnosis, parameters: [{name: id, in: path, required: true, schema: {type: string}}], responses: {'201': {description: Saved}}}}
+  /prescriptions: {post: {tags: [Prescriptions], summary: Create (verified doctor), responses: {'201': {description: Created}}}, get: {tags: [Prescriptions], summary: "List own (patient/doctor) or all / ?id= (pharmacy)", responses: {'200': {description: List}}}}
+  /prescriptions/{id}: {patch: {tags: [Prescriptions], summary: "Pharmacy: status verified then dispensed (items immutable)", parameters: [{name: id, in: path, required: true, schema: {type: string}}], responses: {'200': {description: OK}, '409': {description: Invalid transition}}}}
+  /laboratory/orders: {post: {tags: [Laboratory], summary: Doctor requests test, responses: {'201': {description: Created}}}, get: {tags: [Laboratory], summary: Orders by role, responses: {'200': {description: List}}}}
+  /laboratory/orders/{id}: {patch: {tags: [Laboratory], summary: Lab accepts/processing, parameters: [{name: id, in: path, required: true, schema: {type: string}}], responses: {'200': {description: OK}}}}
+  /laboratory/results: {post: {tags: [Laboratory], summary: Enter result and complete, responses: {'201': {description: Saved}, '409': {description: Already completed}}}}
+  /nursing/tasks: {get: {tags: [Nursing], summary: My tasks, responses: {'200': {description: List}}}, post: {tags: [Nursing], summary: Assign task, responses: {'201': {description: Created}}}}
+  /nursing/tasks/{id}: {patch: {tags: [Nursing], summary: Update task status, parameters: [{name: id, in: path, required: true, schema: {type: string}}], responses: {'200': {description: OK}}}}
+  /vitals: {post: {tags: [Nursing], summary: Record vital signs, responses: {'201': {description: Saved}}}}
+  /vitals/{patientId}: {get: {tags: [Nursing], summary: Vitals history, parameters: [{name: patientId, in: path, required: true, schema: {type: string}}], responses: {'200': {description: List}}}}
+  /hospitals: {get: {tags: [Hospital], summary: Search hospitals, responses: {'200': {description: List}}}}
+  /departments: {get: {tags: [Hospital], summary: List, responses: {'200': {description: List}}}, post: {tags: [Hospital], summary: Admin create, responses: {'201': {description: Created}}}}
+  /beds: {get: {tags: [Hospital], summary: List, responses: {'200': {description: List}}}, post: {tags: [Hospital], summary: Admin add, responses: {'201': {description: Created}}}}
+  /beds/{id}: {patch: {tags: [Hospital], summary: "available|maintenance", parameters: [{name: id, in: path, required: true, schema: {type: string}}], responses: {'200': {description: OK}}}}
+  /admissions: {post: {tags: [Hospital], summary: Admit to bed, responses: {'201': {description: Created}, '409': {description: Bed unavailable}}}}
+  /admissions/{id}/transfer: {post: {tags: [Hospital], summary: Transfer, parameters: [{name: id, in: path, required: true, schema: {type: string}}], responses: {'200': {description: OK}}}}
+  /admissions/{id}/discharge: {post: {tags: [Hospital], summary: Discharge, parameters: [{name: id, in: path, required: true, schema: {type: string}}], responses: {'200': {description: OK}}}}
+  /admin/stats: {get: {tags: [Admin], summary: Dashboard statistics, responses: {'200': {description: Stats}}}}
+  /admin/staff: {get: {tags: [Admin], summary: Staff list, responses: {'200': {description: List}}}}
+  /admin/users/{id}/verify: {patch: {tags: [Admin], summary: Verify professional account, parameters: [{name: id, in: path, required: true, schema: {type: string}}], responses: {'200': {description: OK}}}}
+  /admin/audit-logs: {get: {tags: [Admin], summary: Audit log, responses: {'200': {description: List}}}}
+  /queues/{deptId}: {get: {tags: [Queue], summary: Current, waiting, my position, parameters: [{name: deptId, in: path, required: true, schema: {type: string}}], responses: {'200': {description: Queue}}}}
+  /queues/check-in: {post: {tags: [Queue], summary: "Reception check-in (appointmentId)", responses: {'201': {description: Ticket}}}}
+  /queues/{deptId}/advance: {post: {tags: [Queue], summary: Call next patient, parameters: [{name: deptId, in: path, required: true, schema: {type: string}}], responses: {'200': {description: Current}}}}
+  /notifications: {get: {tags: [Notifications], summary: List, responses: {'200': {description: List}}}}
+  /notifications/{id}/read: {patch: {tags: [Notifications], summary: Mark read, parameters: [{name: id, in: path, required: true, schema: {type: string}}], responses: {'200': {description: OK}}}}
+  /search: {get: {tags: [Search], summary: "Role-filtered search (?q=)", responses: {'200': {description: Grouped results}}}}

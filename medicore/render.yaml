@@ -1,0 +1,18 @@
+# Render.com blueprint: managed PostgreSQL + Node web service (HTTPS is automatic)
+databases:
+  - name: medicore-db
+    plan: free
+services:
+  - type: web
+    name: medicore-api
+    runtime: node
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: node scripts/migrate.js && node src/server.js
+    healthCheckPath: /health
+    envVars:
+      - {key: NODE_ENV, value: production}
+      - {key: DATABASE_SSL, value: "true"}
+      - {key: DATABASE_URL, fromDatabase: {name: medicore-db, property: connectionString}}
+      - {key: JWT_ACCESS_SECRET, generateValue: true}
+      - {key: JWT_REFRESH_SECRET, generateValue: true}
